@@ -65,8 +65,9 @@ def main():
     hw.attach()
     import arm as R, phone as PH, table as TB, this_computer, guarded, motion
     from scipy.spatial.transform import Rotation
-    from live import robot
+    from live import handcam, robot
     from live import armsight
+    handcam.held = lambda *_: None          # never the real camera, also when sort.sh is open beside it
     from live.try_world import home
     from live.world import World
     Z, cam = home(a.seed) if a.home else ({}, None); w = World(a.seed, look=dict(plain=a.plain, camera=cam), **Z); [w.step() for _ in range(15)]; r = np.random.default_rng(a.seed); told = w.told["phone"]; V = R.V; robot.RUNS = Path(a.out); robot.RUNS.mkdir(parents=True, exist_ok=True); print("true sizes (mm): cubes", (2e3 * w.half).round(0).tolist(), "bins wide", [round(2e3 * b["r"]) for b in w.bins], "high", [round(1e3 * b["h"]) for b in w.bins], "table", round(1e3 * w.tz, 1))
