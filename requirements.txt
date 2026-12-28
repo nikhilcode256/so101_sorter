@@ -1,0 +1,16 @@
+# Python 3.12. The versions the program ran with
+lerobot[feetech]==0.7.0
+feetech-servo-sdk==1.0.0
+pyserial==3.5
+numpy==2.2.6
+scipy==1.18.1
+opencv-python-headless==4.13.0.92
+mujoco==4.0.1
+pyzmq==27.1.0
+requests==2.34.2
+pillow==13.0.0
+torch==2.15.0
+torchvision==0.29.2
+draccus==0.11.6
+huggingface_hub==2.6.0
+deepdiff==8.6.2

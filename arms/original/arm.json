@@ -1,0 +1,14 @@
+{
+ "about": "the arm this was developed with",
+ "port": "auto",
+ "hand_camera": "Ausha Webcam",
+ "angle_offset_deg": [
+  3.874,
+  -0.326,
+  -7.519,
+  -0.966,
+  -86.404
+ ],
+ "table_mm": 0.5,
+ "checked": true
+}

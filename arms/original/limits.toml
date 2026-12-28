@@ -1,0 +1,28 @@
+# Limits for the tower test. Read once at start. The model that gives the commands never sees this file.
+# Format and hard ceilings: guard/so101_guard.py (from your files.zip).
+
+# The follower's adapter says 12 V, 5 A (22 Dec). The program refuses to switch on if the motors measure anything outside 9.5-13 V.
+motor_voltage = "12"
+
+# Fastest joint, degrees per second. First moves: 15. After a good pick: 30.
+speed_dps = 15.0
+accel_dps2 = 60.0
+
+# Backing off
+max_lag_deg = 10.0          # command and position may differ this much ...
+max_load = 0.40             # ... or the motor may work this hard ...
+stall_s = 0.5               # ... for this long, then it stops pushing. Twice in 10 minutes: locked.
+
+# Gripper: closes until it feels something, then squeezes a little more
+grip_load = 0.20
+grip_squeeze = 6.0
+
+# 12 V servos are about twice as strong as the 5 V ones the simulator was built for, so these are low on purpose.
+# Arm sags or stops with 'overloaded' in free air: raise arm_torque_pct to 60 and max_load to 0.50. Blocks slip: gripper to 40.
+# Motor strength while this program runs, percent of full. Volatile: gone after a power cycle.
+arm_torque_pct = 50.0
+gripper_torque_pct = 30.0    # LeRobot itself allows 50
+
+temp_warn_c = 50.0
+temp_max_c = 60.0           # parks and switches off
+temp_critical_c = 65.0      # switches off at once: the arm drops

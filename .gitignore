@@ -1,0 +1,20 @@
+# Python environments and compiled files (setup.sh makes them)
+.venv/
+.venv_sam/
+__pycache__/
+*.pyc
+*.so
+
+# Recordings: pictures of the room, logs
+arms/*/runs/
+arms/*/phone_ref/
+runs/
+logs/
+simulated/
+
+# Belongs to one computer
+arms/current
+arms/handcam.txt
+*.before.json
+MUJOCO_LOG.TXT
+.DS_Store
