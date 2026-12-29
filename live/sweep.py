@@ -40,8 +40,8 @@ class Sweep(RUN.Sorter):
         return best[1] if best[2] >= FREE - .002 and best[3] < .03 and best[4] < .32 else None
 
     def fine(self, q):
-        """does the guard allow this pose, with room to spare for table and phone? (it judges every step again anyway)"""
-        r = self.s.reading(np.append(q, .5)); r[5] = self.s.g.cmd[5]; return bool(self.s.g.geo._worst(r).max() < -1.)
+        """does the guard allow this pose, with room to spare for table and phone? (it judges every step again anyway). The fingers do not move here: closed as far as they go is no reason against a pose"""
+        r = self.s.reading(np.append(q, .5)); g = self.s.g.geo; r[5] = np.clip(self.s.g.cmd[5], g.lo[5] + 2, g.hi[5] - 2); return bool(self.s.g.geo._worst(r).max() < -1.)
 
     def ways(self):
         """one turn from side to side for each distance -> [(joints at one end, joints at the other)]"""

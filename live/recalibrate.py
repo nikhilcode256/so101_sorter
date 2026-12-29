@@ -98,6 +98,7 @@ if __name__ == "__main__":
     from live import robot
     RUN.Sorter = Five                                                        # robot.main() takes it from there
     if "--method" not in " ".join(sys.argv): sys.argv += ["--method", "hand"]
+    sys.argv += ["--no-order"]                                               # nothing is sorted here
     for k, f in (("--eye", "eye_real.pt"), ("--hand", "hand_real.pt")):
         if k not in sys.argv: sys.argv += [k, str(Path(__file__).resolve().parent / "out" / f)]
     robot.main()

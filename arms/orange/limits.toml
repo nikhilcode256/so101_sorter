@@ -1,0 +1,7 @@
+# Limits of the safety guard for this arm (programs/real_tower/guard/so101_guard.py knows all of them and what nobody can exceed)
+# measured 12.4 V
+motor_voltage = "12"
+
+# fastest joint, degrees per second
+speed_dps = 15.0
+accel_dps2 = 60.0

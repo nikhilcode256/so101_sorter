@@ -1,0 +1,15 @@
+{
+ "about": "made 2026-12-29 09:49",
+ "port": "auto",
+ "hand_camera": "Ausha Webcam",
+ "angle_offset_deg": [
+  3.874,
+  -0.326,
+  -7.519,
+  -0.966,
+  -91.8
+ ],
+ "table_mm": -0.0,
+ "checked": false,
+ "camera_found": false
+}

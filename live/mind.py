@@ -17,7 +17,9 @@ UP = np.array([0., -.6, 0, 0, 0, 1.])
 
 
 class Mind:
-    def __init__(self, plan, look=None): self.plan, self.look = plan, look or Look(); self.rest = self.looked = self.sought = 0; self.sent = np.zeros(3, int); self.waited = 0; self.calm = np.zeros(3, int)
+    def __init__(self, plan, look=None, order=None):
+        """order: live/order.py's Choice, which says what cube goes where next; None: the rules below do, and every cube goes to its own bin"""
+        self.order = order; self.plan, self.look = plan, look or Look(); self.rest = self.looked = self.sought = 0; self.sent = np.zeros(3, int); self.waited = 0; self.calm = np.zeros(3, int)
 
     def next(self, S, m, told, b, vmax):
         """S: Belief.state(); m, told: joints and opening, measured and commanded; b: the belief; vmax: rad/s -> motion, record, whether the work is done (True, or in words why it stops without being sure)"""
@@ -31,6 +33,11 @@ class Mind:
             if a is None and b.heard is not None and not b.heard[:3].all() and self.waited < WAIT: self.waited += 1; return UP.copy(), dict(rec, left=left, waits=True), False          # the second opinion comes late: about the last cube it has not said anything yet
             self.rest += a is None; return UP.copy() if a is None else a, dict(rec, left=left), self.rest >= 3 and ("not sure that it is in its bin: " + ", ".join(NAME[i] for i in range(3) if weak[i]) if weak.any() else True)
         self.rest = self.looked = self.waited = 0; a = None; v = b.var > LOST**2; mine = [b.cling] if b.cling in left else left; ready = [i for i in mine if not v[i] and not v[3 + i]]          # known are the cube and its bin
+        if self.order is not None and (g := self.order.next(S, b, self.plan)) is not None:          # the whole table can be put into words: cube and place are worked out
+            i, to, why = g; self.sought = 0
+            if b.cling < 0 and b.heard is not None and (b.solid[i] is None or b.solid[i][1] < 2) and self.calm[i] < SETTLE: self.calm[i] += 1; return UP.copy(), dict(T=None, left=left, measures=[i], order=why), False
+            if b.cling >= 0: self.calm[b.cling] = 0
+            a, rec = self.plan.choose(S, [i], to); return a, dict(rec, left=left, order=why), False
         if len(ready) > 1 and not b.denied()[ready].all(): ready = [i for i in ready if not b.denied()[i]]          # what two opinions agree on comes first
         if b.cling < 0: w = b.astray(); ready = [i for i in ready if w[i] in left] or ready          # a bin that is still needed holds another cube: that one comes out first
         if b.cling < 0: w = b.loaded(); ready = [i for i in ready if not w[i]] or ready          # what lies on top comes first

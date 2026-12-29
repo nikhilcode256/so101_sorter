@@ -35,10 +35,10 @@ class Sorter:
         return self.b.state(m, self.s.told, self.last, self.no, self.s.vmax / np.radians(15.) - 1)
 
     def run(self, limit=300.):
-        s = self.s; t0 = s.now(); end = "time is up"; mind = Mind(self.plan)
+        s = self.s; t0 = s.now(); end = "time is up"; mind = Mind(self.plan, order=getattr(self.plan, "order", None))
         try:
             while s.now() - t0 < limit:
-                t = s.now(); S = self.look(); a, rec, done = mind.next(S, s.joints(), s.told, self.b, s.vmax)
+                t = s.now(); S = self.look(); a, rec, done = mind.next(S, s.joints(), s.told, self.b, s.vmax); self.S, self.rec = S, rec
                 if done: end = "sorted" if done is True else done; break
                 bad = 0; busy = 0 if s.arm.sim else max(0, int(np.ceil((s.now() - t) / s.DT)))
                 for j in range(TICKS): bad += not s.tick(self.last if j < max(self.think - busy, 0) else a)

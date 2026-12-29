@@ -87,7 +87,8 @@ def find(D, say=print, n=24, off=None):
     from live.armsight import FLIP, ArmSight
     from live.eye import Eye
     from live.two_cameras import Run
-    run = Run(D); run.off = np.array(run.off if off is None else off, float); eye, sight = Eye(str(ROOT / "live/out/eye_real.pt")), ArmSight(); P = run.poses(n); shots = []
+    from robust.calib_cam import ArmSil          # without the housing of the hand's camera: every holder looks different, the arm itself does not
+    run = Run(D); run.off = np.array(run.off if off is None else off, float); eye, sight = Eye(str(ROOT / "live/out/eye_real.pt")), ArmSight(ArmSil(mount=False)); P = run.poses(n); shots = []
     for m, rgb in P:
         eye.look(rgb); seg = eye.seg[0].copy()
         if (seg == 7).sum() > 150: shots.append((seg, m, rgb))

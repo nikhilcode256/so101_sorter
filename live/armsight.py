@@ -10,6 +10,7 @@ FLIP = np.diag([1., -1., -1.])
 SHARP, FREE = 4.5, 12.                                                      # pixels by which an outline is off for reasons of its own (joints, bending, cables, the eye), and how many pieces of it err independently of each other
 EDGE = 2.2                                                                  # the same where the outline is taken from the edges in the picture itself and not from what the eye takes for arm
 FITS = .78                                                                  # share of the drawn outline that must lie on edges of the picture for a place of the phone to be believed: at the right place .9 and more, at places 5 cm or 5 degrees off .44, seldom .6 (real picture, scratch: edges.py)
+DARK = 12.                                                                  # brightness (of 255) below which a picture is mostly noise. Above it an edge counts by the ratio of the two sides, not the difference: a black arm before something dark has edges too
 LENS = .01, .10                                                             # how well the phone's focal length is known, as a share: for the phone it was measured with, for any other
 NEW = np.array([.25, .25, .25, .35, .7, 9.])                                # rad: a pose tells something new when a joint is this far from where it was before
 
@@ -22,7 +23,7 @@ class ArmSight:
     def slopes(self, rgb):
         """how fast the picture changes at every pixel, to the right and down, in the colour in which it changes most; and what counts as an edge in it"""
         if self.G is None or self.G[0] is not rgb:
-            g = cv2.GaussianBlur(rgb.astype(np.float32), (0, 0), 1.); a, b = (np.stack([cv2.Sobel(g[..., k], cv2.CV_32F, *d, scale=1 / 8) for k in range(3)], -1) for d in ((1, 0), (0, 1))); k = (a * a + b * b).argmax(-1)[..., None]; a, b = np.take_along_axis(a, k, -1)[..., 0], np.take_along_axis(b, k, -1)[..., 0]; self.G = rgb, a, b, max(float(np.quantile(np.hypot(a, b)[::4, ::4], .8)), 4.)
+            g = cv2.GaussianBlur(rgb.astype(np.float32), (0, 0), 1.); g = (np.log(g + DARK) * (255 / np.log(255 / DARK + 1))).astype(np.float32); a, b = (np.stack([cv2.Sobel(g[..., k], cv2.CV_32F, *d, scale=1 / 8) for k in range(3)], -1) for d in ((1, 0), (0, 1))); k = (a * a + b * b).argmax(-1)[..., None]; a, b = np.take_along_axis(a, k, -1)[..., 0], np.take_along_axis(b, k, -1)[..., 0]; self.G = rgb, a, b, max(float(np.quantile(np.hypot(a, b)[::4, ::4], .8)), 4.)
         return self.G[1:]
 
     def edges(self, rgb, seg, m, C, reach):

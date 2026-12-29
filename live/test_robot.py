@@ -60,7 +60,7 @@ class Cameras:
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); A = ap.add_argument; A("--seed", type=int, default=62001); A("--runs", default="look,live,look"); A("--phone", default="near"); A("--seconds", type=float, default=90.); A("--method", default="hand"); A("--hand"); A("--model"); A("--eye"); A("--home", action="store_true", help="cubes, bowls and phone like the real ones"); A("--out", default="/tmp/robot_runs"); A("--plain", action="store_true", help="simpler pictures, ten times as fast"); a = ap.parse_args()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); A = ap.add_argument; A("--seed", type=int, default=62001); A("--order", action=argparse.BooleanOptionalAction, default=True); A("--runs", default="look,live,look"); A("--phone", default="near"); A("--seconds", type=float, default=90.); A("--method", default="hand"); A("--desk"); A("--hand"); A("--model"); A("--eye"); A("--home", action="store_true", help="cubes, bowls and phone like the real ones"); A("--out", default="/tmp/robot_runs"); A("--plain", action="store_true", help="simpler pictures, ten times as fast"); a = ap.parse_args()
     from robust import hw
     hw.attach()
     import arm as R, phone as PH, table as TB, this_computer, guarded, motion
@@ -91,7 +91,7 @@ def main():
         def done(self): w.arm.tick = self.tick; return super().done()
     robot.Rising = Rising; guarded.GuardedArm = guarded_arm; builtins.input = lambda *q: (print(*q, "MOVE"), "MOVE")[1]; sys.stdin = type("tty", (), dict(isatty=lambda s: True))()
     for k in a.runs.split(","):
-        print(f"\n================ {k}"); t = time.time(); sys.argv = ["robot.py", "--method", a.method, "--seconds", str(a.seconds), *(["--live"] if k == "live" else []), *(q for n in ("hand", "model", "eye") if getattr(a, n) for q in ("--" + n, getattr(a, n)))]
+        print(f"\n================ {k}"); t = time.time(); sys.argv = ["robot.py", *([] if a.order else ["--no-order"]), "--method", a.method, "--seconds", str(a.seconds), *(["--live"] if k == "live" else []), *(q for n in ("hand", "model", "eye", "desk") if getattr(a, n) for q in ("--" + n, getattr(a, n)))]
         Cameras.true = open(Path(a.out) / f"true_{k}.jsonl", "w") if k == "live" else None
         try: robot.main()
         except SystemExit as e: print("ended:", e)

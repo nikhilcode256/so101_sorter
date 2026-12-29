@@ -224,10 +224,26 @@ def put_away(E, src, servo, keys, bad, say=print):
     E.stage = "tower"; E.mv.sync(); alive(); return rest.finish(E, src)
 
 
+def page_says_go(d):
+    """Start was pressed on the page (live/desk.py). Before a motor goes on, a sign has to come from the page the way a stop would come: so its stop button works, and somebody looks at it. -> None, or why not"""
+    import time          # the real clock, also in the practice world
+    (d / "ready").touch(); t = time.time(); print("\nWaiting for the page's sign, to test its stop button.", flush=True)
+    while not (d / "here").exists():
+        if (d / "stop").exists(): return "Stopped on the page."
+        if time.time() - t > 15: return "The page did not answer, so its stop button would not work. Keep the page open and in front."
+        time.sleep(.05)
+    print("The page's stop button is heard. The arm moves in 3 seconds.", flush=True); t = time.time()
+    while time.time() - t < 3:
+        if (d / "stop").exists(): return "Stopped on the page."
+        time.sleep(.02)
+    return None
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); A = ap.add_argument; A("--live", action="store_true"); A("--measure", action="store_true"); A("--method", default="full", choices=("full", "hand")); A("--speed", type=float); A("--seconds", type=float, default=300.)
-    A("--hand", default=str(HERE / "out/hand_real.pt")); A("--model", default=str(HERE / "out/free_wm.pt")); A("--eye", default=str(HERE / "out/eye_real.pt")); A("--second", action="store_true", help="SAM 3 looks at the phone's picture once a second, as a second opinion"); A("--port"); A("--wrist", default=armfile.ARM["hand_camera"]); a = ap.parse_args()
+    A("--hand", default=str(HERE / "out/hand_real.pt")); A("--model", default=str(HERE / "out/free_wm.pt")); A("--eye", default=str(HERE / "out/eye_real.pt")); A("--order", action=argparse.BooleanOptionalAction, default=True, help="the order planner (live/order.py) says which cube goes where next, also aside onto the table. --no-order: the rules in mind.py do"); A("--second", action="store_true", help="SAM 3 looks at the phone's picture once a second, as a second opinion"); A("--desk", help="started from the page: the folder for its signs (live/desk.py)"); A("--port"); A("--wrist", default=armfile.ARM["hand_camera"]); a = ap.parse_args()
     import logging; logging.getLogger("lerobot").setLevel(logging.ERROR)          # the camera's first pictures have another shape: it says so twice, and it does not matter
+    if a.desk: import signal; signal.signal(signal.SIGINT, signal.default_int_handler)          # a stop from the page during the preparations comes as Ctrl-C
     from robust import hw as H, runtime as RT
     import arm as R, phone as PH, table as TB, this_computer
     from arm_model import OFFSET_V3
@@ -243,6 +259,7 @@ def main():
     from live.second import Second, unseen
     from live.slow import Slow
     from live.servo import Halt, Servo
+    from live.notes import Notes
     V = R.V; cfg = V.settings(); lim = GuardLimits.load(armfile.DIR / "limits.toml"); lim = lim if a.speed is None else replace(lim, speed_dps=a.speed, accel_dps2=max(lim.accel_dps2, 4 * a.speed)); files = dict(hand=a.hand, eye=a.eye, **({"model": a.model} if a.method == "full" else {}))
     if a.measure: sys.exit("--measure needs a server that is not part of this folder. Use  bash calibrate.sh")
     if a.live and not sys.stdin.isatty(): sys.exit("Live motion needs a person at this window: no keyboard is attached.")
@@ -252,11 +269,12 @@ def main():
     except TimeoutError as e: sys.exit(str(e))
     except KeyboardInterrupt: sys.exit("Nothing was switched on.")
     out = RUNS / time.strftime("%m%d_%H%M%S"); out.mkdir(parents=True, exist_ok=True); (out / "run.json").write_text(json.dumps(identity(a, lim, files), indent=1, default=str)); eye = Eye(a.eye, wide=WIDE); net, model = load(a.hand, a.model if a.method == "full" else None); plan = Planner(net, model, predict=a.method == "full")
+    if a.order: from live.order import Choice; plan.order = Choice(); print("The order planner is on: it may put a cube aside on the table first (without it: --no-order)")
     stored = V.load_camera(PH.camera_file(V.camera_file())); off = np.asarray(stored.get("joint_offset_deg", OFFSET_V3), float)[:5]; tz = TB.height(stored, cfg); wrist = R.Wrist(); seg = V.detector(cfg.get("detector"), cfg.get("token", "")) if a.measure and cfg.get("detector") else None          # SAM only helps when everything is measured anew: it is slow, and the eye finds the arm nearly as well
     try: src = R.Steady(a.port or cfg.get("port", "auto"), cfg.get("robot_id", "my_follower"), "zmq", R.usb_number(a.wrist) if hand is None else None)
     except TimeoutError: sys.exit(SAYS[HANGS])
     if hand is not None: src.cams["wrist"] = hand
-    arm = cams = None; slow = Slow() if a.second and a.live else None
+    arm = cams = notes = None; slow = Slow() if a.second and a.live else None
     try:
         x = src.sensors(); print(f"arm: {x.pos.round(1)} | {x.volt.min():.1f} V | warmest motor {x.temp.max():.0f} C"); cams = Cameras(src, wrist, out); shot = cams.wait("phone"); cams.wait("wrist"); rgb = shot.rgb(); t0 = time.time(); sil = ArmSil(); sight = ArmSight(sil)
         cv = lambda c: dict(R=np.asarray(c["R"], float) @ FLIP, t=np.asarray(c["t"], float), f=float(c["f"])); back = lambda C: dict(stored, R=(C["R"] @ FLIP).tolist(), t=C["t"].tolist(), f=C["f"]); m = np.r_[np.radians(x.pos[:5] + off), x.pos[5] / 100]; eye.look(rgb); seen = eye.seg[0].copy(); old = [] if a.measure else earlier(cv)  # noqa: E731
@@ -265,12 +283,19 @@ def main():
         while old and place(sight, rgb, seen, m, known, lambda *_: None, False)[2] is None and time.time() - t1 < CLEAR:          # somebody may stand in front of it: that is no reason to look for the phone elsewhere
             if time.time() - t1 < .5: print("the arm is not seen clearly by the phone: please step out of its view", flush=True)
             time.sleep(.4); rgb = cams.wait("phone").rgb(); eye.look(rgb); seen = eye.seg[0].copy()
-        C, sd, name, fit = place(sight, rgb, seen, m, known); sd = dict(phone_sd=sd, tz_sd=.004)
+        C, sd, name, fit = place(sight, rgb, seen, m, known); sd = dict(phone_sd=sd, tz_sd=.004); shape = None
+
+        def covers():
+            """a place that was searched for can lie on the edges of other things: does the drawn arm also cover the arm as SAM cuts it out? Without SAM nobody can say"""
+            nonlocal shape
+            from live.anywhere import COVER, cover, cut_out
+            shape = cut_out(rgb) if shape is None else shape; return shape is None or cover(sight, m, C, shape) >= COVER
+        if name is None and fit >= ANEW and not covers(): print("but the drawn arm does not cover the arm in the picture: this is not the place"); fit = 0.
         if fit < ANEW and name is None:
             print("looking for the phone from all sides, about a minute ..."); c, I, _ = PH.rough(sil, arm_in(eye, rgb, seg), PH.joints(stored, x.pos), stored); o = sight.find(rgb, seen, m, [cv(c)]); C, sd["phone_sd"], fit = o if o else (C, sd["phone_sd"], 0.)
-            if fit < ANEW:
+            if fit < ANEW or not covers():
                 from live.anywhere import anywhere, cut_out
-                print("it stands somewhere quite different: beginning from all round the arm, up to a minute ...", flush=True); w = anywhere(sight, rgb, seen, m, cv(stored)["f"], cut_out(rgb))
+                print("it stands somewhere quite different: beginning from all round the arm, up to a minute ...", flush=True); w = anywhere(sight, rgb, seen, m, cv(stored)["f"], cut_out(rgb) if shape is None else shape)
                 if w is None: sys.exit("The phone's place is not known. It must see the whole arm, not straight from the front, with nothing in front of it.")
                 C, sd["phone_sd"], fit = w[:3]; print(f"found: the drawn arm covers {100 * w[3]:.0f} % of the arm in the picture, {100 * fit:.0f} % of its outline lie on edges")
         for _, n, K in old:
@@ -287,39 +312,47 @@ def main():
             if left: act, rec = plan.choose(b.state(q, q, np.zeros(6)), left); print(f"first it would go for the {COL[rec['T']]} cube: motion {act.round(2)}, chosen in {rec['ms']:.0f} ms from {rec['candidates']}")
             print(f"Nothing was sent. Picture: {out / 'seen.png'}"); return
         if slow is not None: slow.ready.wait(90); print("SAM looks along, as a second opinion" if slow.ready.is_set() and not slow.dead else "SAM did not start: it goes on without a second opinion")
-        keys = StopKey(); this_computer.wait_for_space()
-        print(f"\nREAL MOTION, {lim.speed_dps:.0f} degrees per second at most.\n  - Hands clear of the arm? Somebody at the power plug? Nothing taller than 10 cm within its reach?\n  - The motors switch ON now. The arm rises, then sorts.\n  - SPACE stops it at any time.\n  - When {a.seconds:.0f} seconds are over it lets go of what it holds, folds and switches off BY ITSELF. Keep the space in front of its base empty.\nType MOVE to start:", flush=True)
-        if input().strip() != "MOVE": sys.exit("Nothing was switched on.")
-        this_computer.stay_awake(); keys.start(); arm = GuardedArm(src, lim, tz, off, phone["t"], out / "guard.jsonl"); arm.arm_on(); E = V.Episode(arm, phone, tz, None, dry=False, speed=lim.speed_dps, stage="air", stop=keys, out=out); rise = Rising(cams, arm.read, off); rise.start(); print(E.home()); t0 = time.time(); shots = rise.done(); better(shots); print(f"phone's place from {len(sight.poses)} poses on the way, sure to {1e3 * np.sqrt(np.trace(sd['phone_sd'][:3, :3]) / 3):.0f} mm and {np.degrees(np.sqrt(np.trace(sd['phone_sd'][3:6, 3:6]) / 3)):.1f} degrees ({time.time() - t0:.1f} s)")
+        keys = StopKey(); desk = Path(a.desk) if a.desk else None
+        if desk is None: this_computer.wait_for_space()
+        print(f"\nREAL MOTION, {lim.speed_dps:.0f} degrees per second at most.\n  - Hands clear of the arm? Somebody at the power plug? Nothing taller than 10 cm within its reach?\n  - The motors switch ON now. The arm rises, then sorts.\n  - SPACE stops it at any time.\n  - When {a.seconds:.0f} seconds are over it lets go of what it holds, folds and switches off BY ITSELF. Keep the space in front of its base empty." + ("" if desk else "\nType MOVE to start:"), flush=True)
+        if desk is not None and (why := page_says_go(desk)): sys.exit(f"{why}\nNothing was switched on.")
+        if desk is None and input().strip() != "MOVE": sys.exit("Nothing was switched on.")
+        this_computer.stay_awake(); keys.start(); notes = Notes(out, src.kind == "SIMULATED ARM"); notes.listen(keys.hit, desk and desk / "stop"); arm = GuardedArm(src, lim, tz, off, phone["t"], out / "guard.jsonl"); arm.arm_on(); E = V.Episode(arm, phone, tz, None, dry=False, speed=lim.speed_dps, stage="air", stop=keys, out=out); rise = Rising(cams, arm.read, off); rise.start(); print(E.home()); t0 = time.time(); shots = rise.done(); better(shots); print(f"phone's place from {len(sight.poses)} poses on the way, sure to {1e3 * np.sqrt(np.trace(sd['phone_sd'][:3, :3]) / 3):.0f} mm and {np.degrees(np.sqrt(np.trace(sd['phone_sd'][3:6, 3:6]) / 3)):.1f} degrees ({time.time() - t0:.1f} s)")
         if a.measure:
             from arm_model import ArmModel
             from concurrent.futures import ProcessPoolExecutor
             rb = H.GuardRobot(arm, off, lim.speed_dps, keys.hit); phone, o = H.tour(rb, H.Pictures(src), seg, phone, wrist, ArmModel(tz, off, phone["t"]), sil, pool=ProcessPoolExecutor(6), keep=out / "tour.npz"); rb.goto(np.array([0, -60, 60, 40, -90.]), .5, "home"); C = cv(phone); eyes.phone = C
             if o["sure"] < .006: tz = o["tz"]
             sd = dict(phone_sd=(.004, .006, .005), tz_sd=max(o["sure"], .002)); print(f"measured: table {1e3 * tz:+.1f} mm, sure to {1e3 * o['sure']:.1f}")
-        servo = Servo(arm, off, stop=keys.hit); servo.tape = []; servo.wait_a_moment(12); ref = cams.wait("phone"); cv2.imwrite(str(out / "ref.png"), ref.rgb()[..., ::-1]); reading = arm.read().tolist(); log, tape = open(out / "steps.jsonl", "w"), open(out / "ticks.jsonl", "w"); loop = Sorter(servo, eyes, plan, None, phone["t"], log)
+        servo = Servo(arm, off, stop=keys.hit); servo.tape = []; servo.wait_a_moment(12); ref = cams.wait("phone"); cv2.imwrite(str(out / "ref.png"), ref.rgb()[..., ::-1]); reading = arm.read().tolist(); log, tape = open(out / "steps.jsonl", "w", buffering=1), open(out / "ticks.jsonl", "w"); loop = Sorter(servo, eyes, plan, None, phone["t"], log)
 
         def beside(sorter):
             """after every decision: writes down what the motors did, and waits while no camera says anything"""
+            notes.take(sorter)
             for r in servo.tape: tape.write(json.dumps(r) + "\n")
             servo.tape.clear(); n = 0
             while cams.silent() > SILENT:
                 if not n: print("  no picture from either camera: waiting", flush=True)
                 n += 1; servo.wait_a_moment(5); cams.frame("phone"); cams.frame("wrist")
                 if n > 100: raise Halt("no picture from either camera for 20 s")
-        loop.beside = beside; loop.second = None if slow is None else Second(slow, eyes, sim=bool(arm.sim)); b = loop.b = first_look(eyes, servo, loop.hand, tz, **sd); print(told(b), flush=True); r = loop.run(a.seconds); log.close(); tape.close(); r.update(second=None if slow is None else dict(answers=loop.second.n, says=b.trust[:, 3].round(2).tolist(), log=loop.second.log)); slow is not None and unseen(b) and print(f"SAM could not check the {' and '.join(COL[i] for i in unseen(b))} cube: hidden from the phone, or at the edge of its picture"); r.update(method=a.method, speed=lim.speed_dps, table_mm=round(1e3 * float(b.tz), 1), phone_moved_mm=(1e3 * b.y[18:21]).round(1).tolist(), phone_turned_deg=np.degrees(b.y[21:24]).round(2).tolist()); (out / "result.json").write_text(json.dumps(r, indent=1, default=float))
+        loop.beside = beside; loop.second = None if slow is None else Second(slow, eyes, sim=bool(arm.sim)); b = loop.b = first_look(eyes, servo, loop.hand, tz, **sd); print(told(b), flush=True); r = loop.run(a.seconds); log.close(); tape.close(); notes.say("done", end=r["end"], seconds=r["seconds"], inside=r.get("inside")); r.update(second=None if slow is None else dict(answers=loop.second.n, says=b.trust[:, 3].round(2).tolist(), log=loop.second.log)); slow is not None and unseen(b) and print(f"SAM could not check the {' and '.join(COL[i] for i in unseen(b))} cube: hidden from the phone, or at the edge of its picture"); r.update(method=a.method, speed=lim.speed_dps, table_mm=round(1e3 * float(b.tz), 1), phone_moved_mm=(1e3 * b.y[18:21]).round(1).tolist(), phone_turned_deg=np.degrees(b.y[21:24]).round(2).tolist()); (out / "result.json").write_text(json.dumps(r, indent=1, default=float))
         (out / "known.json").write_text(json.dumps(dict(phone=corrected(phone, b), tz=float(b.tz), reading=reading, half=b.half.tolist(), br=b.br.tolist(), bh=b.bh.tolist()), indent=1, default=lambda v: v.tolist())); print("\n" + ("SORTED. " if r["end"] == "sorted" else f"NOT FINISHED: {r['end']}. ") + json.dumps({k: v for k, v in r.items() if k not in ("end", "second")}, default=float))
         if arm.frozen(): (R.HERE / "logs" / "locked.txt").write_text(str(arm.g.reason)); raise Halt(f"the safety guard has locked the arm: {arm.g.reason}")
         if r["end"] == "time is up" or (r["seconds"] >= a.seconds and r["end"] != "sorted" and not keys.hit.is_set()):
             print("  The time is up: the arm lets go, rises and folds now. SPACE stops it.", flush=True); im = cams.frame("phone"); im is not None and cv2.imwrite(str(out / "end.png"), im.rgb()[..., ::-1])
             why = put_away(E, src, servo, keys, (V.Bad, R.Refused, H.Rejected)); print("  The arm is folded and all motors are off." if not why else f"  THE MOTORS ARE STILL ON: {why}"); return
-        E.mv.sync(); print(E.home()); cv2.imwrite(str(out / "end.png"), cams.wait("phone").rgb()[..., ::-1]); keys.clear()
+        E.mv.sync(); print(E.home()); cv2.imwrite(str(out / "end.png"), cams.wait("phone").rgb()[..., ::-1])
+        if desk is not None:          # nobody sits at the Terminal: it folds by itself, as when the time is up
+            if keys.hit.is_set(): raise Halt("STOPPED by the person at the arm")
+            print("  The arm folds now. SPACE stops it.", flush=True); import rest; E.stage = "tower"; E.mv.sync(); why = rest.finish(E, src); print("  The arm is folded and all motors are off." if not why else f"  THE MOTORS ARE STILL ON: {why}"); return
+        keys.clear()
         if keys.ask("  Fold the arm to its rest pose? The space in front of its base must be empty. y/n:"): import rest; E.stage = "tower"; E.mv.sync(); why = rest.finish(E, src); print("  The arm is folded and all motors are off." if not why else f"  THE MOTORS ARE STILL ON: {why}")
         else: arm.g.close(); print("  The motors stay ON and hold.")
     except (Halt, H.Halt, V.Bad, R.Refused, H.Rejected, V.Lost, TimeoutError, KeyboardInterrupt) as e: print(f"\n{e or 'interrupted'}\n" + ("The motors are ON and hold where the arm is. To fold it:  bash fold.sh go" if arm is not None else "Nothing was switched on."))
     except Exception:  # noqa: BLE001
         import traceback; traceback.print_exc(); print("\nThe program failed. " + ("The motors are ON and hold where the arm is. To fold it:  bash fold.sh go" if arm is not None else "Nothing was switched on."))
     finally:
+        if notes is not None: notes.close()
         if slow is not None: slow.close()
         if cams is not None: cams.over = True; time.sleep(.6)
         src.close()

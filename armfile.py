@@ -52,6 +52,11 @@ def shorter(offset, half):
 
 _m = DIR / "motors.json"
 SHORT_LO, SHORT_HI = shorter(OFFSET, halves(json.loads(_m.read_text())) if _m.exists() else HALF0)
+AWAY = 2.5                       # deg: so far a joint stays away from a stop that was met
+for _j, (_a, _b) in ARM.get("stops_deg", {}).items():          # readings at which a joint of this arm runs into something, null: nothing met. The motors' own calibration does not know it for the wrist, which it takes to turn all the way round
+    _i = JOINTS.index(_j)
+    if _a is not None: SHORT_LO[_i] = max(SHORT_LO[_i], _a + AWAY - (LO0 + np.r_[OFF0 - OFFSET, 0.])[_i])
+    if _b is not None: SHORT_HI[_i] = max(SHORT_HI[_i], (HI0 + np.r_[OFF0 - OFFSET, 0.])[_i] - _b + AWAY)
 READ_LO, READ_HI = LO0 + np.r_[OFF0 - OFFSET + SHORT_LO, 0.], HI0 + np.r_[OFF0 - OFFSET - SHORT_HI, 0.]
 REST_READING = REST0 + OFF0 - OFFSET
 

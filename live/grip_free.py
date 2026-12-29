@@ -45,6 +45,10 @@ class Teacher:
         self.jl, self.jh = self.arm.lo, self.arm.hi; q = np.array([[0., 0, 0, 0, -2.3], [0., 0, 0, 0, -2.2]]); _, R = self.fk(q); v = R[0].T @ R[1]; self.sign = np.sign(v[1, 0]); self.forget()
 
     square = .1          # how exactly the closing direction is wanted
+    to = None            # where the cube goes: None its own bin, 0..2 a bin, TABLE a free place on the table (live/order.py says so)
+    went = None
+
+    def bin(self, T): return T if self.to is None else self.to if self.to < 3 else None          # the bin it goes to, if it goes to one
 
     def forget(self): self.firm = 0; self.shut = 1.; self.bad = []; self.still = 0; self.near = 9.; self.via = None; self.kind = None; self.goal = None; self.off = None; self.T = None; self.n = 0; self.way = []; self.wish = 0.; self.going = 0
 
@@ -113,7 +117,7 @@ class Teacher:
     def solid(self, w, T, held):
         """on the way: bins no finger may reach into. All but the one the wanted cube lies in, and the one it is to be let go in"""
         s = ~self.inside(w, T) & (self.SOLID > 0)
-        if held: s[T] = False
+        if held and self.bin(T) is not None: s[self.bin(T)] = False
         return s
 
     def sides(self, w, T):
@@ -123,7 +127,7 @@ class Teacher:
     def pad(self, w, T, held):
         """everything counts as larger by a share of what its place is uncertain by, beyond what the cube's own is (the fingers go by the cube); the wanted cube and, for letting go, its bin are aimed at and stay as they are"""
         p = self.PAD * np.clip(np.asarray(w["sd"], float) - .003, 0, .02); p[T] = 0.
-        if held: p[3 + T] = 0.
+        if held and self.bin(T) is not None: p[3 + self.bin(T)] = 0.
         return p
 
     def free(self, d, w, sd=0.): return -np.logaddexp(0, -(d - TIGHT) / (.0015 + .5 * sd))          # log chance not to touch, with so much room and the place known to sd
@@ -140,6 +144,7 @@ class Teacher:
 
     HOPE = .05                                         # below this chance nothing is tried while something better may still turn up
     KNOWN = .004                                       # m: how far off hand and things are beyond what the belief says of itself
+    HIGH = 2.                                          # log odds a grip loses per half cube that the fingers hold above its middle: from 133 grips of the real arm (HOLDS: 1.15 per cm, cubes of 35 mm)
     HOLD = 2.32, 1.55                                  # log odds that a grip holds, and what being askew takes off: from 1529 grips tried out in the practice world, cubes of 20 to 50 mm. It knows no size
 
     def score(self, x, R, jaw, w, T, way=True):
@@ -149,7 +154,7 @@ class Teacher:
         v = np.einsum("kji,kj->ki", R, c - x) - FIX; a = np.arctan2(R[:, 1, 0], R[:, 0, 0]) - y; off = np.abs((a + np.pi / 4) % (np.pi / 2) - np.pi / 4)
         push = np.maximum(v[:, 0] - FIX[0] - h, 0); grows = np.exp(np.minimum(push / h, 8.))          # a thing pushed by one finger turns and slides off to the side: what it is off the middle grows with the way, by e for every cube width (squared: half a width)
         askew = ((v[:, 1]**2 + own**2) * grows + v[:, 2]**2 + own**2) / h**2 + (np.arcsin(np.clip(R[:, 2, 0], -1, 1))**2 + np.arcsin(np.clip(R[:, 2, 1], -1, 1))**2 + off**2) / (np.pi / 4)**2          # how far it is from being held square and in the middle: places in half widths of the cube, angles in eighths of a turn, doubt counts as distance
-        hold = -np.logaddexp(0, -(self.HOLD[0] - self.HOLD[1] * askew))
+        hold = -np.logaddexp(0, -(self.HOLD[0] - self.HOLD[1] * askew - self.HIGH * np.maximum(-v[:, 2], 0) / h))          # above its middle the fingers hold less than the practice world believes: the real grips say how much less
         hold = np.where((v[:, 0] > 0) & (v[:, 0] < width(jaw)), hold, -99.)          # its middle is between the two fingers, or closing them takes hold of nothing
         # so far the closing finger pushes it until it lies against the one that stands still. Up to then it must stay on what carries it, if that is another cube
         for j in range(3):
@@ -170,6 +175,7 @@ class Teacher:
     ON = .88                                           # share of its last step that the hand still moves after it was told to stop (measured in the practice world: motors and pictures are late)
     SHUT = 2.35                                        # s: from fully open to closed (measured)
     stop = 0
+    DEEP = True
     TRY = 9.                                           # s: closing the fingers, seeing whether it holds, lifting: what every try takes, from wherever the hand comes
 
     def spent(self, q, q0, shut=0., w=None):
@@ -208,27 +214,42 @@ class Teacher:
 
     def places(self, w, T, q0, x0, R0):
         """where to let go: the cube in its bin, as low as it goes, without the fingers getting stuck when they open"""
-        h = w["half"][T]; b = w["est"][3 + T]; off, C = self.off; far = np.hypot(*(b[:2] - PAN)); S = SLANT[(-SLANT > (far - .33) * 4 - .4) & (-SLANT < .5 + max(far - .15, 0) * 5)]; Y = np.arange(8) * np.pi / 4; A = [(y, s, r) for y in Y for s in S for r in (0., .3)]
+        if self.bin(T) is None: return self.aside(w, T, q0)
+        B = self.bin(T); h = w["half"][T]; b = w["est"][3 + B]; off, C = self.off; far = np.hypot(*(b[:2] - PAN)); S = SLANT[(-SLANT > (far - .33) * 4 - .4) & (-SLANT < .5 + max(far - .15, 0) * 5)]; Y = np.arange(8) * np.pi / 4; A = [(y, s, r) for y in Y for s in S for r in (0., .3)]
         if not A: return None
         y, s, o = (np.array(v) for v in zip(*A)); N = np.c_[np.cos(y), np.sin(y), np.zeros(len(y))]
-        room_ = max(w["br"][T] - 1.3 * h, .008); inn = [i for i in range(3) if i != T and np.hypot(*(w["est"][i, :2] - b[:2])) < w["br"][T]]; best = None
+        room_ = max(w["br"][B] - 1.3 * h, .008); best = None
         for z in (.003, .015, .03, .045, .06, .08):
             c = np.c_[b[:2] + N[:, :2] * (o * room_)[:, None], np.full(len(y), max(b[2], w["tz"]) + FLOOR + z + h)]; q, _ = self.solve(c, np.broadcast_to(off, (len(y), 3)), s, N, steps=6); x, R = self.fk(q); p = x + np.einsum("kij,j->ki", R, off); aside = np.hypot(*(p[:, :2] - b[:2]).T) / room_; ok = aside < max(.8, aside.min() + .15)          # not where it was aimed counts but where the cube gets; if the middle is out of reach, as near as it goes
             q, x, R, p, aside, a = q[ok], x[ok], R[ok], p[ok], aside[ok], s[ok]; low = h * np.abs(np.einsum("kj,jl->kl", R[:, 2], C)).sum(1); under = p[:, 2] - low - max(b[2], w["tz"]) - FLOOR; lift = np.maximum(.002 - under, 0); x = x + np.c_[lift * 0, lift * 0, lift]
-            P0, P1 = self.points(x, R, float(share(2 * h)), (off, C, h)), self.points(x, R, float(share(2 * h + .014))); e = self.free(np.minimum(self.room(P0, w, (T,)).min(1) + .001, self.room(P1, w, (T,)).min(1)), w, w["sd"][3 + T]); J = e - DROP * (np.maximum(under, 0) / .1)**2 - .5 * np.abs(q - q0).max(1) - self.hit(x, R) - 1.2 * aside**2
+            P0, P1 = self.points(x, R, float(share(2 * h)), (off, C, h)), self.points(x, R, float(share(2 * h + .014))); e = self.free(np.minimum(self.room(P0, w, (T,)).min(1) + .001, self.room(P1, w, (T,)).min(1)), w, w["sd"][3 + B]); J = e - DROP * (np.maximum(under, 0) / .1)**2 - .5 * np.abs(q - q0).max(1) - self.hit(x, R) - 1.2 * aside**2
             if self.goal is not None and self.goal["kind"] == "place": g = self.goal; J = J + .8 * np.exp(-((x - g["x"])**2).sum(1) / .02**2)
             k = int(J.argmax())
             if best is None or J[k] > best["J"]: best = dict(kind="place", J=float(J[k]), q=q[k], x=x[k], R=R[k], s=float(a[k]), nv=R[k][:, 0], v=off, high=float(under[k]), clear=float(e[k]), up=np.array([0, 0, 1.]))
         return best
 
+    CLEAR = .05                                        # m: so much room around a cube that was put aside is as good as any more
+    def aside(self, w, T, q0):
+        """a place on the table to put the cube down for now: with room around it, so that it is easily taken again and is in nobody's way, and not far"""
+        h = w["half"][T]; off, C = self.off; X, Y = np.meshgrid(np.arange(.10, .40, .015), np.arange(-.30, .31, .015)); G = np.c_[X.ravel(), Y.ravel()]; d = np.hypot(*(G - PAN).T); G = G[(d > .17) & (d < .34)]; o = [i for i in range(3) if i != T]
+        near = np.concatenate([np.hypot(*(G[:, None] - w["est"][3:, :2]).transpose(2, 0, 1)) - w["br"] * np.where(w["sq"] > .5, 1.42, 1.), np.hypot(*(G[:, None] - w["est"][o, :2]).transpose(2, 0, 1)) - 1.2 * w["half"][o]], 1).min(1) - 1.2 * h; x0, _ = self.fk(q0[None]); g = self.goal if self.goal is not None and self.goal["kind"] == "place" else None
+        tight = np.maximum(self.CLEAR - near, 0) / self.CLEAR; k = np.argsort(4 * tight**2 + 2 * np.hypot(*(G - x0[0, :2]).T) - (0 if g is None else .8 * np.exp(-((G - (g["x"] + g["R"] @ off)[:2])**2).sum(1) / .02**2)))[:10]; k = k[near[k] > .004]
+        if not len(k): return None
+        A = [(i, y, s) for i in k for y in np.arange(8) * np.pi / 4 for s in (0., -.25, -.5)]; i, y, s = (np.array(v) for v in zip(*A)); N = np.c_[np.cos(y), np.sin(y), np.zeros(len(y))]; z0 = w["tz"] + .003; c = np.c_[G[i], np.full(len(i), z0 + h)]; q, miss = self.solve(c, np.broadcast_to(off, (len(y), 3)), s, N, steps=6); x, R = self.fk(q); p = x + np.einsum("kij,j->ki", R, off)
+        low = h * np.abs(np.einsum("kj,jl->kl", R[:, 2], C)).sum(1); lift = np.maximum(z0 - (p[:, 2] - low), 0); x = x + np.c_[lift * 0, lift * 0, lift]; under = p[:, 2] + lift - low - w["tz"]; P1 = self.points(x, R, float(share(2 * h + .014))); e = self.free(self.room(P1, w, (T,), None, SKIM).min(1), w, .003)
+        J = e - 30 * np.maximum(np.hypot(*(p[:, :2] - c[:, :2]).T) - .01, 0) / .01 - DROP * (np.maximum(under, 0) / .02)**2 - .5 * np.abs(q - q0).max(1) - self.hit(x, R) - 4 * tight[i]**2
+        if g is not None: J = J + .8 * np.exp(-((x - g["x"])**2).sum(1) / .02**2)
+        k = int(J.argmax()); return dict(kind="place", J=float(J[k]), q=q[k], x=x[k], R=R[k], s=float(s[k]), nv=R[k][:, 0], v=off, high=float(under[k]), clear=float(e[k]), up=np.array([0, 0, 1.]))
+
     # ------------------------------------------------------------ one decision
     def act(self, S, T):
         S = np.asarray(S, float); w = dict(est=S[EST].reshape(6, 3), sd=S[SD], yaw=S[YAW], half=S[HALF], br=S[BR], bh=S[BH], sq=S[SQ], tz=float(S[TZ][0])); q, told, jaw, jtold = S[M_][:5], S[TOLD][:5], S[M_][5], S[TOLD][5]; cl = S[CLING]; h = w["half"][T]; (x,), (R,) = self.fk(q[None]); v = VSTEP * (1 + float(S[SPEED][0])); a = np.zeros(6)
         if T != self.T: self.forget(); self.T = T
+        if self.to != self.went: self.went = self.to; self.goal = None if self.kind == "place" else self.goal; self.via = None          # it goes somewhere else now
         held = cl[T] > .5; w["pad"] = self.pad(w, T, held); w["solid"] = self.solid(w, T, held); other = cl.sum() > .5 and not held
         if other: a[1] = -.5; a[5] = 1.; return a, dict(why="lets go of the wrong one")
         b = w["est"][T] - w["est"][3 + T]
-        if not held and np.hypot(b[0], b[1]) < w["br"][T] - .2 * h and b[2] < w["bh"][T] + .9 * h:          # it lies where it belongs: away from it, straight up
+        if not held and self.bin(T) == T and np.hypot(b[0], b[1]) < w["br"][T] - .2 * h and b[2] < w["bh"][T] + .9 * h:          # it lies where it belongs: away from it, straight up
             Q, _ = self.solve(x[None] + [[0, 0, .03]], np.zeros((1, 3)), np.array([np.arctan2(R[0, 2] * np.cos(-q[0]) + R[1, 2] * np.sin(-q[0]), R[2, 2])]), R[None, :, 0], q[None], 3); D = Q[0] - told; a[:5] = D / max(np.abs(D).max(), v) * (width(jaw) > 2 * h + .004); a[5] = 1. if width(jaw) < 2 * h + .014 else 0.; self.goal = None; return a, dict(why="leaves it")
         unsure = float(np.clip(w["sd"].max(), .002, .02)) - .002          # more room where places are less well known
         self.firm = 0 if not held else self.firm + 1 if self.shut - jaw < .012 else self.firm; before = self.shut; self.shut = jaw
@@ -255,13 +276,15 @@ class Teacher:
         self.wish = 0.
         if held:
             if (w["est"][3:, 2] > w["tz"] + .012).any() and w["est"][T, 2] > w["tz"] + h + .012: self.bad.append((x + 0, R + 0, self.clock)); self.goal = None; a[5] = 1.; return a, dict(rec, why="lets go of a bin")          # something else comes up with the cube
-            top = max(.035 + unsure + w["bh"][T] - g["high"], .012)
+            top = max(.035 + unsure + (w["bh"].max() if self.bin(T) is None else w["bh"][self.bin(T)]) - g["high"], .012)
             if side < .009 and along < .007 and ang < .3: a[5] = 1.; return a, dict(rec, why="lets go")
             a[5] = -1.; s = min(1.3 * max(side - .006, 0) + .06 * max(ang - .25, 0), top)
         else:
             (xr,), (Rr,) = self.fk((q + self.ON * v * S[-8:-3])[None]); now = self.now_(xr, Rr, jaw, w, T); rec["now"] = now          # the same number that chose the grip decides when to close
             slack = .4 + .01 * self.still + float(self.spent(g["q"][None], q[None], g["jaw"] - share(2 * h))[0] - self.spent(q[None], q[None], jaw - share(2 * h))[0])          # it closes as soon as going on costs more than it gains: the same sum, chance / time
-            if now > g["good"] + g["clear"] - self.hit(g["x"][None], g["R"][None])[0] - slack: a[5] = -1.; self.going = 1; self.tried = self.clock; return a, dict(rec, why="closes")
+            qn = q + self.ON * v * S[-8:-3]; D = g["q"] - qn; (xn,), (Rn,) = self.fk((qn + D * min(1., v / max(np.abs(D).max(), 1e-9)))[None]); more = self.now_(xn, Rn, jaw, w, T) - now; rec["more"] = more          # what one more step towards the best grip would add
+            deeper = self.DEEP and more > .2 / self.TRY and self.still < 3          # good enough is not the end: as long as a step adds more than its time costs, and the hand does come closer, it goes on. Coming from above it would else hold the cube by its upper edge
+            if not deeper and now > g["good"] + g["clear"] - self.hit(g["x"][None], g["R"][None])[0] - slack: a[5] = -1.; self.going = 1; self.tried = self.clock; return a, dict(rec, why="closes")
             a[5] = np.clip((max(g["jaw"], jaw - .5 * STOPS) - jtold) / .4, -1, 1)          # on the way the fingers are never told to go further shut than they follow: fingers that stay behind are how a cube between them is noticed
             s = self.above(x1, g, e - along * g["up"], R, jaw, w)          # it comes down along the fingers, as score() has looked at it, and only as far as there is room for it where it is now: in line first, then down. From up there its own camera sees the cube best
         # the way there: straight if nothing is in it, else up first

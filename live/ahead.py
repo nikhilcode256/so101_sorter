@@ -38,13 +38,13 @@ def library():
 
 
 class Net(ct.Structure): _fields_ = [("deep", ct.c_int), ("dim", ct.c_int * 6), ("w", P * 6), ("b", P * 6), ("g", P * 6), ("c", P * 6)]
-class Geo(ct.Structure): _fields_ = [("n", ct.c_int), ("which", ct.c_int * 12), ("pos", ct.c_float * 36), ("rot", ct.c_float * 108), ("axis", ct.c_float * 36), ("at", ct.c_float * 36), ("pads", ct.c_int), ("moves", ct.c_int * 8), ("corners", ct.c_float * 192), ("extra", ct.c_float * 8), ("lo", ct.c_float), ("hi", ct.c_float), ("fix", ct.c_float * 3), ("pan", ct.c_float * 2), ("jlo", ct.c_float * 5), ("jhi", ct.c_float * 5), ("vstep", ct.c_float), ("bound", ct.c_float), ("bonus", ct.c_float), ("cm", ct.c_float), ("gamma", ct.c_float)]
+class Geo(ct.Structure): _fields_ = [("n", ct.c_int), ("which", ct.c_int * 12), ("pos", ct.c_float * 36), ("rot", ct.c_float * 108), ("axis", ct.c_float * 36), ("at", ct.c_float * 36), ("pads", ct.c_int), ("moves", ct.c_int * 8), ("corners", ct.c_float * 192), ("extra", ct.c_float * 8), ("lo", ct.c_float), ("hi", ct.c_float), ("fix", ct.c_float * 3), ("pan", ct.c_float * 2), ("jlo", ct.c_float * 5), ("jhi", ct.c_float * 5), ("mid", ct.c_float * 5), ("vstep", ct.c_float), ("bound", ct.c_float), ("bonus", ct.c_float), ("cm", ct.c_float), ("gamma", ct.c_float)]
 
 
 class Ahead:
     def __init__(self, net, model, H, threads=None):
         """net: the trained hand; model: the world model; H: motions played ahead"""
-        from live.belief import FIX, HI, LO, PAN
+        from live.belief import FIX, HI, LO, MID, PAN
         from live.model import CM, GRIP_BONUS, VSTEP
         from live import GAMMA
         from live.train_hand import BOUND
@@ -53,7 +53,7 @@ class Ahead:
         lin = [m for m in net.pi if isinstance(m, torch.nn.Linear)]; norm = [m for m in net.pi if isinstance(m, torch.nn.LayerNorm)]; self.hand = self.net([(m.weight.T, m.bias) for m in lin], norm); part = lambda seq, i: self.net([(m.w[i], m.b[i, 0]) for m in seq if hasattr(m, "w")], [m for m in seq if isinstance(m, torch.nn.LayerNorm)])  # noqa: E731
         self.model = [part(model.net, i) for i in range(self.k)]; self.value = [part(model.value, i) for i in range(self.k)]; self.scales = [self.a(v) for v in (net.om, net.os, model.m, model.s)]; self.vm, self.vs = float(model.vm), float(model.vs)
         A = model.arm; G = self.geo = Geo(); G.n, G.pads = len(A.body), len(A.moves); f = lambda name, v: getattr(G, name).__setitem__(slice(0, len(v)), [float(x) for x in v])  # noqa: E731
-        G.which[:G.n] = A.which; G.moves[:G.pads] = [int(x) for x in A.moves]; [f(n, getattr(A, n).flatten().tolist()) for n in ("pos", "rot", "axis", "at", "corners", "extra", "fix")]; f("pan", PAN); f("jlo", LO); f("jhi", HI); G.lo, G.hi, G.vstep, G.bound, G.bonus, G.cm, G.gamma = A.lo, A.hi, VSTEP, BOUND, GRIP_BONUS, CM, GAMMA
+        G.which[:G.n] = A.which; G.moves[:G.pads] = [int(x) for x in A.moves]; [f(n, getattr(A, n).flatten().tolist()) for n in ("pos", "rot", "axis", "at", "corners", "extra", "fix")]; f("pan", PAN); f("jlo", LO); f("jhi", HI); f("mid", MID); G.lo, G.hi, G.vstep, G.bound, G.bonus, G.cm, G.gamma = A.lo, A.hi, VSTEP, BOUND, GRIP_BONUS, CM, GAMMA
         self.L.play.argtypes = [ct.POINTER(Geo), ct.POINTER(Net), P, P, ct.POINTER(Net), P, P, ct.POINTER(Net), ct.c_float, ct.c_float, P, ct.c_int, ct.c_int, ct.c_int, P, P, ct.POINTER(ct.c_int), P, P, P, P, P]; n = min(self.k, torch.get_num_threads()) if threads is None else threads; self.pool = ThreadPoolExecutor(n) if n > 1 else None
 
     def a(self, v): v = np.ascontiguousarray(torch.as_tensor(v).detach().cpu().float().numpy()); self.keep.append(v); return v.ctypes.data_as(P)

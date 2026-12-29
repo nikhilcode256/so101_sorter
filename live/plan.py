@@ -16,6 +16,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from live import GAMMA  # noqa: E402
+from live.belief import HI, LO
 from live.grasp import Mix  # noqa: E402
 from live.model import CLING, EST, Foresight, tell  # noqa: E402
 from live.train_hand import Net  # noqa: E402
@@ -26,7 +27,7 @@ STEP = .2                                                                   # se
 def load(hand, model=None, dev="cpu"):
     c = torch.load(hand, map_location=dev, weights_only=False); net = Net(*c["shape"]); net.load_state_dict(c["net"]); net.eval().to(dev).requires_grad_(False)
     if model is None: return net, None
-    c = torch.load(model, map_location=dev, weights_only=False); f = Foresight(*c["shape"]); f.load_state_dict(c["net"]); f.how = c.get("plan", {}); return net, f.eval().to(dev).requires_grad_(False)
+    c = torch.load(model, map_location=dev, weights_only=False); f = Foresight(*c["shape"]); f.load_state_dict(c["net"]); f.how = c.get("plan", {}); f.lo.copy_(torch.tensor(LO)); f.hi.copy_(torch.tensor(HI)); return net, f.eval().to(dev).requires_grad_(False)
 
 
 WAYS = 9                                                                   # futures that differ from the hand's own way in kind, not in detail (see Planner.tries)
@@ -81,11 +82,15 @@ class Planner:
         a, rec = self.mix.act(state, T, own)
         return None if rec["by"] == "learned" else (np.asarray(a, np.float32), {k: (v if isinstance(v, (str, bool)) else round(float(v), 4)) for k, v in rec.items() if isinstance(v, (str, bool, int, float, np.floating))})
 
-    def choose(self, state, left):
+    def choose(self, state, left, to=None):
         """whoever proposes the motion, the worked out way, the trained hand or the world model: with live/grip.py the fingers close only where they would take hold of the wanted cube, at its height, and of nothing else"""
+        self.away = to is not None and to != left[0]          # not to its own bin: neither the world model nor the sense of worth know any other goal, they would talk the arm out of it
+        if self.mix is not None and hasattr(self.mix, "t"): self.mix.t.to = to if self.away else None
         a, rec = self.pick(state, left)
         if self.whole and a[5] < 0 and (b := self.mix.gate(state, rec["T"], a)) is not None: rec["kept_open"] = round(float(b[1]), 3); a = b[0]; self.last = None
         return a, rec
+
+    away = False
 
     @torch.no_grad()
     def pick(self, state, left):
@@ -95,8 +100,8 @@ class Planner:
         now = left.index(self.T) if self.T in left else None; self.last = None if now is None else self.last; main = int(worth.argmax()) if now is None or worth.max() > worth[now] + self.stay else now; round_ = lambda v: [round(float(x), 2) for x in v]  # noqa: E731
         if self.whole and k > 1 and (c := self.mix.which(state, left, self.spent)) is not None: main = left.index(c)
         way = self.carry(state, left[main], self.net.act(o[main:main + 1])[0].clamp(-1, 1).cpu().numpy())
-        if (not self.predict or self.free and self.mix.t.going) and way is not None: self.T = left[main]; self.spent[self.T] += STEP; return way[0], dict(T=self.T, worth=round_(worth), carry=way[1], candidates=1, chosen=0, ms=round(1e3 * (time.time() - t0), 1))
-        if not self.predict: self.T = left[main]; self.spent[self.T] += STEP; lo, hi, more = self.stir; amp = lo + (hi - lo) * min(max((self.spent[self.T] - more) / more, 0.), 1.); self.eps = .5 * self.eps + .866 * torch.randn(6, generator=self.g); a = (self.net.act(o[main:main + 1])[0] + amp * self.net.log.exp() * self.eps.to(self.dev)).clamp(-1, 1); return a.cpu().numpy(), dict(T=self.T, worth=round_(worth), candidates=1, ms=round(1e3 * (time.time() - t0), 1))
+        if (not self.predict or self.away or self.free and self.mix.t.going) and way is not None: self.T = left[main]; self.spent[self.T] += STEP; return way[0], dict(T=self.T, worth=round_(worth), carry=way[1], candidates=1, chosen=0, ms=round(1e3 * (time.time() - t0), 1))
+        if not self.predict or self.away: self.T = left[main]; self.spent[self.T] += STEP; lo, hi, more = self.stir; amp = lo + (hi - lo) * min(max((self.spent[self.T] - more) / more, 0.), 1.); self.eps = .5 * self.eps + .866 * torch.randn(6, generator=self.g); a = (self.net.act(o[main:main + 1])[0] + amp * self.net.log.exp() * self.eps.to(self.dev)).clamp(-1, 1); return a.cpu().numpy(), dict(T=self.T, worth=round_(worth), candidates=1, ms=round(1e3 * (time.time() - t0), 1))
         eps, own, C = self.tries(self.n, self.H, k, main); T = L[C]
         if way is not None:                                                  # the way worked out is the one to beat; half of the changes are changes of it; the hand's own way is still among them
             w = torch.as_tensor(way[0], dtype=eps.dtype, device=self.dev); half = [0, *range(WAYS + 1, self.n, 2)]; own[0, half] = 0.; eps[0, half] += w; eps[:, WAYS] = 0.; own[:, WAYS] = 1.
@@ -107,5 +112,6 @@ class Planner:
         score = D.mean(0) - self.doubt * D.std(0) - must - self.stay * (C != main); score[0] = 0.; j = int(score.argmax()); c = few[j]; self.T = int(T[c]); self.spent[self.T] += STEP; self.last = (eps[:, c].cpu(), own[:, c].cpu()) if c > 3 or c == 1 else None
         if j: self.kind = self.kind if c == 1 else c
         view = lambda h: path[h].view(-1, len(few), 18)[:, j].mean(0).cpu().numpy().round(4).tolist(); rec = dict(T=self.T, worth=round_(worth), candidates=self.n, chosen=self.kind if j else 0, own=round(float(V[..., 0].mean()), 2), best=round(float(V[..., j].mean()), 2), ahead=round(float(score[j]), 2), doubt=round(float(D[:, j].std()), 2), spread=round(float(V[..., j].std()), 2), others=[dict(k=k, T=int(T[k]), better=round(float(D[:, i].mean()), 2), score=round(float(score[i]), 2), a=round_(first[i])) for i, k in enumerate(few)], next=view(0), then=view(1), ms=round(1e3 * (time.time() - t0), 1))  # noqa: E731
+        at = [path[h].view(-1, len(few), 6, 3).mean(0).cpu().numpy() for h in (0, 1)]; rec["ways"] = [[p[i, int(T[k])].round(4).tolist() for p in at] for i, k in enumerate(few)]          # for the page: where each of the finalists would have its cube after 0.2 s and after 1 s
         if way is not None: rec["carry"] = way[1]
         return first[j].cpu().numpy(), rec

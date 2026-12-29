@@ -15,6 +15,8 @@ simulated/
 # Belongs to one computer
 arms/current
 arms/handcam.txt
+arms/page.txt
+arms/desk/
 *.before.json
 MUJOCO_LOG.TXT
 .DS_Store

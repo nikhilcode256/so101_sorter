@@ -56,12 +56,36 @@ bash sort.sh
 
 Each scene waits for a person: SPACE tests the stop key, then type MOVE. **SPACE or ESC stops the arm at any time.** After 150 s it opens the hand and folds. Pictures and logs are in `arms/NAME/runs/`, the list of scenes in `trials.csv` there.
 
+An order planner (`live/order.py`) works out which cube goes where next, and may first put one aside on the table, for example when every cube lies in another cube's bowl. While it cannot tell how everything lies, the plain rules in `live/mind.py` decide. `bash sort.sh --no-order` sorts without it.
+
 | Command | |
 |---|---|
 | `bash fold.sh` / `bash fold.sh go` | shows / does the folding of the arm. `go` is **real motion** |
 | `bash fold.sh person` | after the guard has locked the arm; asks a person at each step |
 | `bash use_arm.sh NAME` | changes between arms |
 | `bash camera.sh NAME`, `bash port.sh NAME` | another camera on the hand, another USB port |
+
+### Start and stop from the page
+
+```bash
+bash ui.sh
+```
+
+It opens the same page with buttons. Start it in the Mac's own Terminal, which has to stay open: only there the Mac allows the camera.
+
+- **Start**, then **Start the arm**: checks the hand camera, the phone and the arm, folds the arm if it is not folded, and sorts. After a break of 10 minutes or more DroidCam is started anew first, also when the page is opened; before that only if it sends no pictures. At the end the arm folds and its motors go off by themselves, so keep the space in front of it empty.
+- **Stop** (or SPACE, on the page and in the Terminal): ends the preparations, or stops the arm where it is. The next Start folds it first.
+- **Restart all**: starts DroidCam anew, checks camera and arm, and folds the arm if needed.
+
+Before the motors go on, the program waits for a sign from the page that takes the same way as a stop. Without it nothing moves. If the phone is locked or a plug is out, the page says so and goes on by itself afterwards. The hand camera is started once and then left alone while it sends pictures, because starting it is what makes it hang; if it hangs the page says so, and only pulling its USB plug helps. After a lock of the safety guard the page starts nothing: look at the arm, then `bash fold.sh person`.
+
+### The page: what it sees and does next
+
+`sort.sh` opens http://127.0.0.1:8740 by itself (`PAGE=0 bash sort.sh`: without it). It shows the phone's picture with what the quick eye (filled) and SAM (dashed) find, what the arm does now and next, and the world model: the table from above, and below them up to four motions with where each would lead (violet: the one the arm makes, dots: 12 of its 60 possible ends, close together means sure, %: the cube is gripped, or stays in the hand or its bowl). "Reality" shows, while a cube moves, its last forecast (dotted) against what came about a second later (white), and otherwise the live picture of the hand's camera. "Next change" in a recording jumps to the next moment at which it changed the plan. SPACE on the page stops the arm as SPACE in the Terminal does; test the one in the Terminal first, it does not depend on a browser.
+
+The options shown are asked again beside the running program (`live/foresee.py`, 60 tries each); the arm decides on its own with fewer tries and only for a clear gain. `.venv/bin/python live/foresee.py arms/NAME/runs/TIME` prints the forecast errors of a run.
+
+`bash show.sh` opens the page alone, to replay recorded runs. The pictures stay on this computer. A run recorded before the page existed is made visible with `.venv/bin/python live/rewatch.py arms/NAME/runs/TIME`.
 
 ## If something is wrong
 

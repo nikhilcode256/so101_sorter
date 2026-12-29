@@ -9,7 +9,7 @@ import numpy as np
 SIDES, FAR, HIGH = np.radians(np.arange(-180, 180, 20)), (.5, .75, 1.1), np.radians((12, 28, 45))       # directions, distances (m) and heights from which it begins; the last pulls go anywhere between them
 EDGES, COVER = .72, .80                 # both witnesses at least this good, else the place is not known
 APART = .15, 12.                        # m, deg: places further apart than this are two different answers
-CLEARER = .05                           # the best answer must cover the arm by this much better than any other place that fits
+CLEARER = .05                           # by this much both witnesses together must speak more for the best answer than for any other place that fits
 
 
 def looking(eye, at):
@@ -48,7 +48,7 @@ def answers(sight, rgb, seen, m, f, mask=None, at=np.array([.12, 0., .10])):
 def anywhere(sight, rgb, seen, m, f, mask=None):
     """-> (C, P, share of the outline on edges, cover) or None when the place is not clear"""
     A = answers(sight, rgb, seen, m, f, mask)
-    if not A or A[0][1] < EDGES or A[0][0] < COVER or any(q[1] >= EDGES and q[0] > A[0][0] - CLEARER for q in A[1:]): return None
+    if not A or A[0][1] < EDGES or A[0][0] < COVER or any(q[1] >= EDGES and q[0] + q[1] > A[0][0] + A[0][1] - CLEARER for q in A[1:]): return None
     c, on, C, P = A[0]; return C, P, on, c
 
 

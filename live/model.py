@@ -16,7 +16,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from live.belief import FIX, HI, LO, PAN  # noqa: E402
+from live.belief import FIX, HI, LO, MID, PAN  # noqa: E402
 
 # one state = one row: joints and opening (6), the same as told (6), places of 3 cubes and 3 bins (18), their error (6), age (6), direction (6), half edge (3), bin half width (3),
 # bin height (3), square (3), table height (1), which cube is held (3), something between the fingers (1), last action (6), refused share (1), speed (1)
@@ -50,12 +50,12 @@ class Arm(nn.Module):
 
 def tell(S, T, arm, hand=None):
     """what the hand is told about each state, for target cube T (n): row by row the same as Belief.obs"""
-    n = len(S); i = torch.arange(n, device=S.device); m, told, E, sd, age = S[:, M_], S[:, TOLD], S[:, EST].view(n, 6, 3), S[:, SD], S[:, AGE]; half, br, bh, sq, tz = S[:, HALF], S[:, BR], S[:, BH], S[:, SQ], S[:, TZ]; x, R, low = arm(m) if hand is None else hand; q = m[:, :5]; lo, hi = (torch.as_tensor(v, dtype=S.dtype, device=S.device) for v in (LO, HI))
+    n = len(S); i = torch.arange(n, device=S.device); m, told, E, sd, age = S[:, M_], S[:, TOLD], S[:, EST].view(n, 6, 3), S[:, SD], S[:, AGE]; half, br, bh, sq, tz = S[:, HALF], S[:, BR], S[:, BH], S[:, SQ], S[:, TZ]; x, R, low = arm(m) if hand is None else hand; q = m[:, :5]; mid = torch.as_tensor(MID, dtype=S.dtype, device=S.device)
     g = x + R[:, :, 0] * (float(FIX[0]) + half[i, T])[:, None] + R[:, :, 2] * float(FIX[2]); hy = torch.atan2(R[:, 1, 0], R[:, 0, 0]); az = q[:, 0]; top = E.clone(); top[:, 3:, 2] += bh; V = (torch.einsum("nki,nij->nkj", top - g[:, None], R) / .1).clamp(-4, 4); z = (E[:, :, 2] - tz) / .05; sd, age = sd / .01, age.clamp(max=25) / 10; near = (E[:, :3, :2] - E[:, 3:, :2]).norm(dim=2); w = 4 * (S[:, YAW][i, T] - hy); cling = S[:, CLING]; held = cling[i, T]
     def cube(c): return [V[i, c], (z[i, c] - half[i, c] / .05).clamp(-1, 4)[:, None], (half[i, c] / .02 - 1)[:, None], sd[i, c][:, None], age[i, c][:, None]]
     def box(c): return [V[i, 3 + c], z[i, 3 + c].clamp(-1, 4)[:, None], (br[i, c] / .05 - 1)[:, None], (bh[i, c] / .05 - 1)[:, None], sd[i, 3 + c][:, None], age[i, 3 + c][:, None], sq[i, c][:, None]]
     hx, hy_ = g[:, 0] - float(PAN[0]), g[:, 1] - float(PAN[1]); c, s = torch.cos(az), torch.sin(az); one = lambda v: v[:, None]  # noqa: E731
-    o = [q - (lo + hi) / 2, 8 * (told[:, :5] - q), m[:, 5:6], told[:, 5:6], 5 * (told[:, 5:6] - m[:, 5:6]), S[:, STUCK], one(held), one(cling.sum(1) - held), (g[:, 2:3] - tz) / .1, (one(low) - tz) / .05, R[:, 2], one(4 * (hx * c - hy_ * s)), one(4 * (hx * s + hy_ * c)), S[:, LAST], S[:, REFUSED], S[:, SPEED], *cube(T), one(torch.cos(w)), one(torch.sin(w)), *box(T), one(near[i, T] / .1)]
+    o = [q - mid, 8 * (told[:, :5] - q), m[:, 5:6], told[:, 5:6], 5 * (told[:, 5:6] - m[:, 5:6]), S[:, STUCK], one(held), one(cling.sum(1) - held), (g[:, 2:3] - tz) / .1, (one(low) - tz) / .05, R[:, 2], one(4 * (hx * c - hy_ * s)), one(4 * (hx * s + hy_ * c)), S[:, LAST], S[:, REFUSED], S[:, SPEED], *cube(T), one(torch.cos(w)), one(torch.sin(w)), *box(T), one(near[i, T] / .1)]
     for k in (1, 2): u = (T + k) % 3; o += [*cube(u), *box(u), one((near[i, u] < br[i, u]).to(S.dtype))]
     return torch.cat(o, 1)
 

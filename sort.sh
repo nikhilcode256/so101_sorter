@@ -7,10 +7,13 @@ P=".venv/bin/python -u -W ignore"; A=arms/${SO101_ARM:-$(cat arms/current)}/runs
 [ -f "$T" ] || echo "time,run,program_says,seconds,all_three_really_in,remark" > "$T"
 S=; $P tool.py sam && S=--second
 # The camera on the hand stays on from the first scene to the last: it can hang when it is started and stopped (live/handcam.py)
-export HANDCAM=1; .venv/bin/python -u -W ignore live/handcam.py </dev/null >"arms/handcam.txt" 2>&1 & K=$!; trap 'kill $K 2>/dev/null' EXIT
+export HANDCAM=1; .venv/bin/python -u -W ignore live/handcam.py </dev/null >"arms/handcam.txt" 2>&1 & K=$!
+# The page with what the arm sees and does next: http://127.0.0.1:8740   (PAGE=0 bash sort.sh: without it)
+W=; [ "${PAGE:-1}" = 0 ] || { .venv/bin/python -u -W ignore live/show.py --open </dev/null >"arms/page.txt" 2>&1 & W=$!; }
+trap 'kill $K $W 2>/dev/null' EXIT
 n=1
 while true; do
-  clear; echo "SCENE $n.  Set up the cubes and bowls as you like, then follow the lines below."; echo "SPACE or ESC stops the arm at any time."; echo
+  clear; echo "SCENE $n.  Set up the cubes and bowls as you like, then follow the lines below."; echo "SPACE or ESC stops the arm at any time."; [ -n "$W" ] && echo "What it sees and does next:  http://127.0.0.1:8740"; echo
   $P live/robot.py --live --method full --seconds 150 $S "$@" 2>&1 | tee "$A/last.txt"
   R=$(ls -t "$A" | grep -E '^[0-9]{4}_[0-9]{6}$' | head -1); say=$(grep -oE "^(SORTED|NOT FINISHED[^{]*)" "$A/last.txt" | tail -1 | tr ',' ';'); s=$(grep -oE '"seconds": [0-9.]+' "$A/last.txt" | tail -1 | grep -oE '[0-9.]+')
   echo; read -r -p "Did all three cubes really end up in their bowls? y / n (Enter = the arm never started): " really

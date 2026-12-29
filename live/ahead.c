@@ -49,7 +49,7 @@ static void run(const Net *N, const float *x, int n, float *a, float *b, float *
 enum { M_ = 0, TOLD = 6, EST = 12, SD = 30, AGE = 36, YAW = 42, HALF = 48, BR = 51, BH = 54, SQ = 57, TZ = 60, CLING = 61, STUCK = 64, LAST = 65, REFUSED = 71, SPEED = 72, NS = 73, NO = 84, NW = 75 };
 enum { DM = 0, DM_S = 6, TOLD_ = 12, MOVE = 18, MOVE_S = 36, SD_ = 54, SEEN = 60, YAW_ = 66, CLING_ = 72, STUCK_ = 75, REFUSED_ = 76, REWARD = 77, END = 78, WIN = 79, NY = 80 };
 
-typedef struct { int n; int which[12]; float pos[12][3], rot[12][9], axis[12][3], at[12][3]; int pads; int moves[8]; float corners[8][8][3], extra[8]; float lo, hi, fix[3], pan[2], jlo[5], jhi[5], vstep, bound, bonus, cm, gamma; } Geo;
+typedef struct { int n; int which[12]; float pos[12][3], rot[12][9], axis[12][3], at[12][3]; int pads; int moves[8]; float corners[8][8][3], extra[8]; float lo, hi, fix[3], pan[2], jlo[5], jhi[5], mid[5], vstep, bound, bonus, cm, gamma; } Geo;
 typedef struct { float x[3], R[9], low; } Hand;
 
 static void mv(const float *R, const float *v, float *o) { for (int i = 0; i < 3; i++) o[i] = R[3 * i] * v[0] + R[3 * i + 1] * v[1] + R[3 * i + 2] * v[2]; }
@@ -73,7 +73,7 @@ static void tell(const Geo *G, const float *S, int T, const Hand *H, float *o) {
     for (int k = 0; k < 6; k++) { const float *e = S + EST + 3 * k; float d[3] = {e[0] - g[0], e[1] - g[1], e[2] + (k > 2 ? S[BH + k - 3] : 0) - g[2]}; for (int j = 0; j < 3; j++) V[k][j] = cl((d[0] * R[j] + d[1] * R[3 + j] + d[2] * R[6 + j]) / .1f, -4, 4); z[k] = (e[2] - tz) / .05f; sd[k] = S[SD + k] / .01f; age[k] = (S[AGE + k] > 25 ? 25 : S[AGE + k]) / 10; }
     for (int k = 0; k < 3; k++) near[k] = hypotf(S[EST + 3 * k] - S[EST + 9 + 3 * k], S[EST + 3 * k + 1] - S[EST + 10 + 3 * k]);
     float hy = atan2f(R[3], R[0]), w = 4 * (S[YAW + T] - hy), az = m[0], c = cosf(az), s = sinf(az), held = S[CLING + T], hx = g[0] - G->pan[0], hh = g[1] - G->pan[1]; int n = 0;
-    for (int j = 0; j < 5; j++) o[n++] = m[j] - (G->jlo[j] + G->jhi[j]) / 2;
+    for (int j = 0; j < 5; j++) o[n++] = m[j] - G->mid[j];
     for (int j = 0; j < 5; j++) o[n++] = 8 * (t[j] - m[j]);
     o[n++] = m[5]; o[n++] = t[5]; o[n++] = 5 * (t[5] - m[5]); o[n++] = S[STUCK]; o[n++] = held; o[n++] = S[CLING] + S[CLING + 1] + S[CLING + 2] - held; o[n++] = (g[2] - tz) / .1f; o[n++] = (H->low - tz) / .05f; o[n++] = R[6]; o[n++] = R[7]; o[n++] = R[8]; o[n++] = 4 * (hx * c - hh * s); o[n++] = 4 * (hx * s + hh * c); for (int j = 0; j < 6; j++) o[n++] = S[LAST + j]; o[n++] = S[REFUSED]; o[n++] = S[SPEED];
 #define CUBE(i) do { int i_ = (i); for (int j = 0; j < 3; j++) o[n++] = V[i_][j]; o[n++] = cl(z[i_] - S[HALF + i_] / .05f, -1, 4); o[n++] = S[HALF + i_] / .02f - 1; o[n++] = sd[i_]; o[n++] = age[i_]; } while (0)

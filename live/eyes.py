@@ -42,6 +42,7 @@ class Eyes:
             seen = self.eye.look(rgb, cam=D, tz=tz)
             if cam == PHONE and self.sight is not None and self.beside: seen = unhidden(seen, self.eye.seg[0], *self.drawn(m, D), D)
             if cam == PHONE: self.eye_phone = np.array(self.eye.seg[0])          # what the quick eye took every cell for: for the second opinion
+            if cam == WRIST: self.eye_wrist = np.array(self.eye.seg[0])          # for the page only
             self.last[name] = (f, D, seen); arm = None          # C: the camera as told at the start, D: as believed now
             near = rims(self.eye.seg[0], seen, D, tz, known(b), rgb) if cam == WRIST and b is not None else {}          # seen from close by a bin fills the picture: its outline tells more than the eye's one point
             if cam == PHONE and self.sight is not None and b is not None:

@@ -33,7 +33,7 @@ class Second:
             t0 = time.time()
             while self.held is None and not self.slow.dead and time.time() - t0 < 30: time.sleep(.002); self.held = next(iter(self.slow.answers()), None)
         if self.held is not None and self.open is not None and (not self.sim or now >= self.open["asked"] + LATE):
-            q, a, self.open, self.held = self.open, self.held, None, None; s, judged = opinion(b, a["things"], q); b.second(s, judged); solid = measured(b, a.get("solid"), q, now); self.n += 1; self.log.append(dict(solid=solid, solid_ms=round(a.get("solid_ms", 0)), fault=a.get("fault"), t=round(q["t"], 2), late=round(now - q["t"], 2), says=np.round(s, 2).tolist(), found={w: sum(x["word"] == w for x in a["things"]) for w in ("cube", "bowl")}))
+            q, a, self.open, self.held = self.open, self.held, None, None; self.raw = dict(t=q["t"], things=a["things"], seg=q["seg"], ms=a["ms"]); s, judged = opinion(b, a["things"], q); b.second(s, judged); solid = measured(b, a.get("solid"), q, now); self.n += 1; self.log.append(dict(solid=solid, solid_ms=round(a.get("solid_ms", 0)), fault=a.get("fault"), t=round(q["t"], 2), late=round(now - q["t"], 2), says=np.round(s, 2).tolist(), found={w: sum(x["word"] == w for x in a["things"]) for w in ("cube", "bowl")}))
         last = self.eyes.last.get("phone")
         if self.open is None and last is not None and now - self.asked >= EVERY and self.eyes.sight is not None:
             f, D, _ = last

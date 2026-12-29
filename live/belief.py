@@ -18,6 +18,7 @@ FIX = np.array([-.0079, 0., -.0955])                      # inner face of the fi
 PAN = np.array([.0388, 0.])                               # the arm turns about this point
 LO = np.radians(np.array([-70., -105, -98, -50, -171]) + [3.9, -.3, -7.5, -1., -86.4]) + .02 + np.radians(armfile.SHORT_LO)      # joint range (model angles): the same for every arm, less where this one turns less far
 HI = np.radians(np.array([70., 88, 98, 102, 75]) + [3.9, -.3, -7.5, -1., -86.4]) - .02 - np.radians(armfile.SHORT_HI)
+MID = np.radians(np.array([0., -8.5, 0., 26., -48.]) + [3.9, -.3, -7.5, -1., -86.4])          # middle of the joints' range on the arm the networks were trained with: they count angles from there, on every arm
 GAP = np.array([[0., 1.5], [9.1, 16.], [40.3, 55.], [61.2, 67.], [87.2, 80.], [97.6, 85.]]) / [100, 1e3]      # share the gripper is open -> free width between the fingertips
 STUCK = .035                                              # fingers this much wider open than told: something is between them
 MEMORY = 8                                                # decisions the hand's own path is remembered, to set late pictures right
@@ -395,6 +396,6 @@ class Belief:
         x, R, tz = self.x, self.R, self.tz; g = self.tip(self.half[T]); hy = np.arctan2(R[1, 0], R[0, 0]); az = q[0]; sd = np.sqrt(self.var) / .01; age = np.minimum(self.age, 25) / 10; E = self.est.copy(); E[3:, 2] += self.bh; V = np.clip((E - g) @ R / .1, -4, 4); z = (self.est[:, 2] - tz) / .05; near = np.linalg.norm(self.est[:3, :2] - self.est[3:, :2], axis=1); w = 4 * (self.yaw[T] - hy)
         def cube(i): return [*V[i], min(max(z[i] - self.half[i] / .05, -1), 4), self.half[i] / .02 - 1, sd[i], age[i]]
         def box(i): return [*V[3 + i], min(max(z[3 + i], -1), 4), self.br[i] / .05 - 1, self.bh[i] / .05 - 1, sd[3 + i], age[3 + i], self.sq[i]]
-        h = g[:2] - PAN; o = [*(q[:5] - (LO + HI) / 2), *(8 * (told[:5] - q[:5])), q[5], told[5], 5 * (told[5] - q[5]), float(self.stuck), float(self.cling == T), float(self.cling >= 0 and self.cling != T), (g[2] - tz) / .1, (low - tz) / .05, *R[2], 4 * (h[0] * np.cos(az) - h[1] * np.sin(az)), 4 * (h[0] * np.sin(az) + h[1] * np.cos(az)), *last, refused, speed, *cube(T), np.cos(w), np.sin(w), *box(T), near[T] / .1]
+        h = g[:2] - PAN; o = [*(q[:5] - MID), *(8 * (told[:5] - q[:5])), q[5], told[5], 5 * (told[5] - q[5]), float(self.stuck), float(self.cling == T), float(self.cling >= 0 and self.cling != T), (g[2] - tz) / .1, (low - tz) / .05, *R[2], 4 * (h[0] * np.cos(az) - h[1] * np.sin(az)), 4 * (h[0] * np.sin(az) + h[1] * np.cos(az)), *last, refused, speed, *cube(T), np.cos(w), np.sin(w), *box(T), near[T] / .1]
         for i in ((T + 1) % 3, (T + 2) % 3): o += [*cube(i), *box(i), float(near[i] < self.br[i])]
         return np.asarray(o, np.float32)
