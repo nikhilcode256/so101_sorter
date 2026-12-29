@@ -4,7 +4,9 @@ Sorts red, green and blue cubes into the bowls of the same colour with an SO-101
 
 Everything that belongs to one particular arm is in `arms/NAME/`. The rest is the same for every arm.
 
-**Not tried yet on a second real arm.** What was tried is under "What was tested". Do the first runs with one hand at the power plug.
+**Presentation:** [PDF](presentation/ForeSort_CodeRed26_Round2.pdf), [PowerPoint with videos](presentation/ForeSort_CodeRed26_Round2.pptx)
+
+**Tried on three real arms:** 21 of 29 runs sorted all three cubes within 150 s (red 6 of 8, black 6 of 9, orange 9 of 12), with the same networks and scenes chosen by hand. More under "What was tested". Do the first runs on a new arm with one hand at the power plug.
 
 ## You need
 
@@ -102,7 +104,7 @@ Only one program may use the arm at a time. Speed is limited to 15 degrees per s
 
 ## What was tested
 
-The setup, the program and SAM ran from a clean copy of this folder on the Mac it was made on; SAM's weights were already there, so their download is untested. The first four are **simulation**, the last two real:
+The setup, the program and SAM ran from a clean copy of this folder on the Mac it was made on; SAM's weights were already there, so their download is untested. The first four are **simulation**, the others real:
 
 - **Other angles.** A simulated arm whose joints were 2.5 to 6 degrees off: `calibrate.sh` brought lift, elbow and wrist flex mostly to within 1 degree (once 2.6), the turn of the wrist to within 5. In 2 of 5 arms it did not give a result (once the phone's place was not found, once it refused its own numbers): move the phone and repeat.
 - **Another camera on the hand** (moved about 7 mm, turned 3 degrees): the board gave the table's height to within 3 mm, the camera to within about 6 to 10 mm and 2 to 5 degrees.
@@ -110,6 +112,9 @@ The setup, the program and SAM ran from a clean copy of this folder on the Mac i
 - **Sorting with the first arm's numbers**: 9 of 10 scenes, 41 to 119 s. In 3 more the safety check refused the first motion because of where the simulated arm happened to stand; the arm then does not start.
 - **Phone anywhere**: with nothing known but its lens, its place was found in 8 of 8 recordings of the first arm, 1 to 5 cm off, and in both pictures of a new room.
 - **Real, first arm, from this folder** (28 Dec, a room and table it had never seen, one scene): `calibrate.sh` kept the arm's numbers, as it should; `sort.sh` sorted all three cubes in 65 s, one of them out of a wrong bowl.
+
+- **Real, two more arms** (black 28 Dec, orange 29 Dec, another room): each calibrated with its own cameras and sorted 3 of 3 in its first run. The 8 runs that failed on all three arms: 5 out of time, 2 stalls at the end stop of the wrist, 1 without a result.
+- **The world model's forecasts** in 21 real runs: 14 mm off on average 1.4 s ahead for the cube being handled, a simple rule 21 mm. While carrying 6 mm, when a cube drops 44 mm. In simulation it does not sort more tables (66 % with it, 76 % without); on the real arm that is not compared yet.
 
 **Known weakness:** with a black background behind the arm the phone's place was once found 17 cm wrong and nothing was sorted. Avoid a very dark background, and look at the picture that `check.sh` saves: what it lists must be where it really is.
 
